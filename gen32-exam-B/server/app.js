@@ -1,65 +1,129 @@
 import express from "express";
 import cors from "cors";
 
-// The Express app. The Fabric model is passed in, so the tests can give it a fake one.
+// The Express app. The Fabric model is passed in for testing.
 export function createApp(Fabric, { clientUrl } = {}) {
     const app = express();
 
     app.use(cors());
+    app.use(express.json());
 
     app.get("/health", (req, res) => {
         res.json({ status: "ok" });
     });
 
-    // GET /api/fabrics?status=imported&inStock=true   newest first
-    app.get("/api/fabrics", async (req, res) => {
+    // GET all fabrics, with optional filters and newest first.
+    app.get("/api/fabrics", async (req, res, next) => {
         try {
-            const fabric = await Fabric.find();
-            res.json(fabric);
+            const filter = {};
+
+            if (req.query.status) {
+                filter.status = req.query.status;
+            }
+
+            if (req.query.inStock === "true") {
+                filter.inStock = true;
+            }
+
+            if (req.query.inStock === "false") {
+                filter.inStock = false;
+            }
+
+            const fabrics = await Fabric.find(filter).sort({ createdAt: -1 });
+            res.json(fabrics);
         } catch (error) {
-            res.status(500).json({ error: error.message });
+            next(error);
         }
     });
 
-    app.get("/api/fabrics/:id", async (req, res) => {
+    // GET one fabric.
+    app.get("/api/fabrics/:id", async (req, res, next) => {
         try {
             const fabric = await Fabric.findById(req.params.id);
+
+            if (!fabric) {
+                return res.status(404).json({ error: "Fabric not found" });
+            }
+
             res.json(fabric);
         } catch (error) {
-            res.status(500).json({ error: error.message });
+            next(error);
         }
     });
 
-    // Only name, price, status and inStock may be set by the client
-    app.post("/api/fabrics", async (req, res) => {
+    // CREATE a fabric.
+    app.post("/api/fabrics", async (req, res, next) => {
         try {
-            const fabric = await Fabric.create(req.body);
+            const { name, price, status, inStock } = req.body;
+
+            const fabric = await Fabric.create({
+                name,
+                price,
+                status,
+                inStock,
+            });
+
+            res.status(201).json(fabric);
+        } catch (error) {
+            next(error);
+        }
+    });
+
+    // UPDATE stock status.
+    app.patch("/api/fabrics/:id/stock", async (req, res, next) => {
+        try {
+            const fabric = await Fabric.findByIdAndUpdate(
+                req.params.id,
+                { inStock: req.body.inStock },
+                { new: true, runValidators: true }
+            );
+
+            if (!fabric) {
+                return res.status(404).json({ error: "Fabric not found" });
+            }
+
             res.json(fabric);
         } catch (error) {
-            res.status(500).json({ error: error.message });
+            next(error);
         }
     });
 
-    // PATCH /api/fabrics/:id/stock   body: { inStock: false }
-    app.patch("/api/fabrics/:id/stock", async (req, res) => {
+    // DELETE a fabric.
+    app.delete("/api/fabrics/:id", async (req, res, next) => {
         try {
-            const fabric = await Fabric.findByIdAndUpdate(req.params.id, { inStock: req.body.inStock });
-            res.json(fabric);
+            const fabric = await Fabric.findByIdAndDelete(req.params.id);
+
+            if (!fabric) {
+                return res.status(404).json({ error: "Fabric not found" });
+            }
+
+            res.status(204).end();
         } catch (error) {
-            res.status(500).json({ error: error.message });
+            next(error);
         }
     });
 
-    app.delete("/api/fabrics/:id", async (req, res) => {
-        try {
-            await Fabric.findByIdAndDelete(req.params.id);
-            res.json({ message: "Deleted" });
-        } catch (error) {
-            res.status(500).json({ error: error.message });
-        }
+    // Unknown routes.
+    app.use((req, res) => {
+        res.status(404).json({ error: "Route not found" });
     });
 
-    app.use(express.json());
+    // Central error handler.
+    app.use((error, req, res, next) => {
+        if (error.name === "CastError") {
+            return res.status(400).json({ error: "Invalid id" });
+        }
+
+        if (error.name === "ValidationError") {
+            return res.status(400).json({ error: error.message });
+        }
+
+        if (error instanceof SyntaxError && error.status === 400 && "body" in error) {
+            return res.status(400).json({ error: "Invalid JSON" });
+        }
+
+        res.status(500).json({ error: "Server error" });
+    });
 
     return app;
 }
