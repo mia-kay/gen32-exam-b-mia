@@ -1,15 +1,18 @@
+import "dotenv/config";
 import mongoose from "mongoose";
 import { createApp } from "./app.js";
 import Fabric from "./models/Fabric.js";
 
-const JWT_SECRET = "supersecret123";
-const app = createApp(Fabric);
+const PORT = process.env.PORT || 4000;
+const MONGO_URI = process.env.MONGO_URI;
+const CLIENT_URL = process.env.CLIENT_URL;
 
-mongoose
-    .connect("mongodb+srv://admin:MyP4ssw0rd@cluster0.abcde.mongodb.net/fabric")
+const app = createApp(Fabric, { clientUrl: CLIENT_URL });
+
+mongoose.connect(MONGO_URI)
     .then(() => {
-        console.log("Database connected with password MyP4ssw0rd");
-        app.listen(3000, () => console.log("Server running on port 3000"));
+        console.log("Database connected");
+        app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
     })
     .catch((error) => {
         console.error("Database connection failed:", error.message);

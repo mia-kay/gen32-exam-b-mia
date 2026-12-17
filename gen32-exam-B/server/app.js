@@ -5,7 +5,7 @@ import cors from "cors";
 export function createApp(Fabric, { clientUrl } = {}) {
     const app = express();
 
-    app.use(cors());
+    app.use(cors({ origin: clientUrl }));
     app.use(express.json());
 
     app.get("/health", (req, res) => {
